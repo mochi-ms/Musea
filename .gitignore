@@ -1,0 +1,18 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.venv/
+venv/
+
+# PyInstaller build artifacts
+build/
+dist/
+*.spec
+build_version_info.txt
+
+# Local user data & OS files
+*.log
+.DS_Store
+Thumbs.db

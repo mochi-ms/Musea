@@ -1,0 +1,9 @@
+PySide6>=6.8.0
+requests>=2.31.0
+fugashi>=1.3.0
+unidic-lite>=1.0.8
+cmudict>=1.0.30
+pypinyin>=0.51.0
+yt-dlp>=2024.12.0
+Pillow>=10.0.0
+pyinstaller>=6.10.0
