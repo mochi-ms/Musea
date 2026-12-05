@@ -268,6 +268,7 @@ class OverlayWindow(QWidget):
         self.lyrics_view.set_font_size(self.settings.overlay_font_size)
         self.lyrics_view.set_display_mode(self.settings.display_mode)
         self.lyrics_view.line_clicked.connect(self._on_line_clicked)
+        self.lyrics_view.line_right_clicked.connect(self._on_line_context)
         self.body_stack.addWidget(self.lyrics_view)
 
         self.results_scroll = QScrollArea()
@@ -757,6 +758,28 @@ class OverlayWindow(QWidget):
 
     def _on_line_clicked(self, index: int) -> None:
         self.audio.seek_to_line(index)
+
+    def _on_line_context(self, index: int, global_pos: QPoint) -> None:
+        if not self._song or index < 0 or index >= len(self._song.lines):
+            return
+        from PySide6.QtWidgets import QMenu
+        menu = QMenu(self)
+        menu.setStyleSheet("""
+            QMenu { background: #222228; color: #F5F5F7; border: 1px solid rgba(255,255,255,0.16); border-radius: 10px; padding: 6px; }
+            QMenu::item { padding: 7px 14px; border-radius: 6px; }
+            QMenu::item:selected { background: #FA2D48; color: #FFFFFF; }
+        """)
+        a_snap = menu.addAction("지금 재생 위치에 이 줄 싱크 맞추기")
+        a_rst = menu.addAction(f"싱크 오프셋 초기화 ({self.audio.sync_offset:+.1f}s)")
+        chosen = menu.exec(global_pos)
+        if chosen == a_snap:
+            self.audio.snap_sync_to_line(index)
+            if self.library.is_saved(self._song):
+                self.library.save_song(self._song)
+        elif chosen == a_rst:
+            self.audio.nudge_sync(-self.audio.sync_offset)
+            if self.library.is_saved(self._song):
+                self.library.save_song(self._song)
 
     def scroll_lyrics(self, delta: int) -> None:
         self.lyrics_view.scroll_by(delta)

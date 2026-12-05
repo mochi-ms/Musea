@@ -425,8 +425,10 @@ class MainWindow(QWidget):
         self.audio.position_changed.connect(self._on_audio_position)
         self.audio.active_line_changed.connect(self._on_audio_active_line)
         self.audio.volume_changed.connect(self._update_volume_ui)
+        self.audio.sync_offset_changed.connect(self._on_sync_offset_changed)
         self.audio.youtube_status_changed.connect(self._on_youtube_status)
         self.audio.youtube_linked.connect(self._on_youtube_linked)
+        self.audio.youtube_candidates_changed.connect(self._on_yt_candidates_changed)
         self.audio.unsynced_scroll_step.connect(self._on_unsynced_step)
 
     def _section_label(self, text: str) -> QLabel:
@@ -805,7 +807,7 @@ class MainWindow(QWidget):
         yt_top.setSpacing(6)
         yt_ico = QLabel()
         yt_ico.setPixmap(svg_icon("youtube", ACCENT, 15).pixmap(15, 15))
-        yt_hdr = QLabel("YouTube 음원 연동")
+        yt_hdr = QLabel("YouTube")
         yt_hdr.setFont(app_font(10, QFont.Weight.Bold))
         yt_hdr.setStyleSheet("color: rgba(255,255,255,0.88);")
 
@@ -825,6 +827,23 @@ class MainWindow(QWidget):
         """)
         self.btn_yt_auto.clicked.connect(self._on_auto_match_yt)
 
+        self.btn_yt_pick = QPushButton("다른 영상")
+        self.btn_yt_pick.setFixedHeight(22)
+        self.btn_yt_pick.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_yt_pick.setToolTip("공식 마스터 / MV / 일본어·한국어 다른 버전 선택")
+        self.btn_yt_pick.setFont(app_font(9, QFont.Weight.DemiBold))
+        self.btn_yt_pick.setStyleSheet("""
+            QPushButton {
+                background: rgba(255, 255, 255, 0.10);
+                color: rgba(255, 255, 255, 0.88);
+                border: 1px solid rgba(255, 255, 255, 0.12);
+                border-radius: 8px;
+                padding: 0 8px;
+            }
+            QPushButton:hover { background: rgba(255, 255, 255, 0.20); color: #FFFFFF; }
+        """)
+        self.btn_yt_pick.clicked.connect(self._show_yt_candidate_menu)
+
         self.btn_yt_unlink = QPushButton()
         self.btn_yt_unlink.setFixedSize(22, 22)
         self.btn_yt_unlink.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -838,6 +857,7 @@ class MainWindow(QWidget):
         yt_top.addWidget(yt_hdr)
         yt_top.addStretch()
         yt_top.addWidget(self.btn_yt_auto)
+        yt_top.addWidget(self.btn_yt_pick)
         yt_top.addWidget(self.btn_yt_unlink)
         yt_v.addLayout(yt_top)
 
@@ -946,6 +966,7 @@ class MainWindow(QWidget):
         self.stage_lyrics.set_font_size(self.settings.studio_font_size)
         self.stage_lyrics.set_display_mode(self.settings.display_mode)
         self.stage_lyrics.line_clicked.connect(self._on_stage_line_clicked)
+        self.stage_lyrics.line_right_clicked.connect(self._on_stage_line_context)
         rl.addWidget(self.stage_lyrics, 1)
 
         stage_lay.addWidget(right_panel, 1)
@@ -1523,6 +1544,81 @@ class MainWindow(QWidget):
     def _on_stage_line_clicked(self, index: int) -> None:
         self.audio.seek_to_line(index)
 
+    def _on_stage_line_context(self, index: int, global_pos: QPoint) -> None:
+        if not self._current_song or index < 0 or index >= len(self._current_song.lines):
+            return
+        menu = QMenu(self)
+        menu.setStyleSheet("""
+            QMenu { background: #222228; color: #F5F5F7; border: 1px solid rgba(255,255,255,0.14); border-radius: 10px; padding: 6px; }
+            QMenu::item { padding: 7px 16px; border-radius: 6px; }
+            QMenu::item:selected { background: #FA2D48; color: #FFFFFF; }
+            QMenu::separator { height: 1px; background: rgba(255,255,255,0.10); margin: 4px 8px; }
+        """)
+        a_snap = menu.addAction("지금 재생 위치에 이 줄 싱크 맞추기")
+        a_jump = menu.addAction("이 줄 위치로 이동")
+        menu.addSeparator()
+        a_reset_sync = menu.addAction(f"싱크 오프셋 초기화 (현재 {self.audio.sync_offset:+.1f}s)")
+        chosen = menu.exec(global_pos)
+        if chosen == a_snap:
+            off = self.audio.snap_sync_to_line(index)
+            if off is not None:
+                if self.library.is_saved(self._current_song):
+                    self.library.save_song(self._current_song)
+                self.show_toast(f"싱크 자동 보정 완료 ({off:+.2f}초) — 전체 가사가 맞춰졌습니다")
+            else:
+                self.show_toast("타임스탬프가 없는 가사 줄입니다")
+        elif chosen == a_jump:
+            self.audio.seek_to_line(index)
+        elif chosen == a_reset_sync:
+            self.audio.nudge_sync(-self.audio.sync_offset)
+            if self.library.is_saved(self._current_song):
+                self.library.save_song(self._current_song)
+            self.show_toast("싱크 오프셋을 0.0초로 초기화했습니다")
+
+    def _on_sync_offset_changed(self, offset: float) -> None:
+        base = "YouTube 오디오" if self.audio.has_audio else "타이머 모드"
+        if abs(offset) >= 0.05:
+            self.stage_audio_state_lbl.setText(f"{base} ({offset:+.1f}s)")
+        else:
+            self.stage_audio_state_lbl.setText(base)
+
+    def _on_yt_candidates_changed(self, cands: list) -> None:
+        if cands:
+            self.btn_yt_pick.setText(f"다른 영상 ({len(cands)})")
+            if getattr(self, "_pending_open_yt_menu", False):
+                self._pending_open_yt_menu = False
+                self._show_yt_candidate_menu()
+        else:
+            self.btn_yt_pick.setText("다른 영상")
+
+    def _show_yt_candidate_menu(self) -> None:
+        if not self._current_song:
+            return
+        cands = self.audio.youtube_candidates
+        if not cands:
+            self._pending_open_yt_menu = True
+            self.show_toast("유튜브 후보 목록을 검색 중입니다...")
+            self.audio.fetch_youtube_candidates_only()
+            return
+        menu = QMenu(self)
+        menu.setStyleSheet("""
+            QMenu { background: #202026; color: #F5F5F7; border: 1px solid rgba(255,255,255,0.16); border-radius: 12px; padding: 6px; }
+            QMenu::item { padding: 8px 14px; border-radius: 7px; }
+            QMenu::item:selected { background: #FA2D48; color: #FFFFFF; }
+        """)
+        cur_url = self._current_song.youtube_url
+        action_map = {}
+        for c in cands:
+            mark = "✓ " if c.url == cur_url else "   "
+            tag = f" · {c.match_note}" if c.match_note else ""
+            short_t = c.title[:34] + ("…" if len(c.title) > 34 else "")
+            short_ch = c.channel[:18] + ("…" if len(c.channel) > 18 else "")
+            act = menu.addAction(f"{mark}{short_t}  [{c.duration_text}{tag}]  ({short_ch})")
+            action_map[act] = c
+        chosen = menu.exec(self.btn_yt_pick.mapToGlobal(QPoint(0, self.btn_yt_pick.height() + 4)))
+        if chosen in action_map:
+            self.audio.select_youtube_candidate(action_map[chosen], autoplay=True)
+
     def _on_vol_slider_changed(self, val: int) -> None:
         self.audio.set_volume(val)
         self.settings.audio_volume = val
@@ -1623,7 +1719,7 @@ class MainWindow(QWidget):
 
     def _refresh_save_btn_state(self) -> None:
         saved = bool(self._current_song and self.library.is_saved(self._current_song))
-        self.btn_save_lib.setText("  저장됨" if saved else "  보관함 저장")
+        self.btn_save_lib.setText(" 저장됨" if saved else " 저장")
         self.btn_save_lib.setIcon(svg_icon("check" if saved else "heart", "#FFFFFF", 14))
 
     def _send_current_to_overlay(self) -> None:

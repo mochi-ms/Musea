@@ -19,8 +19,8 @@ VERSION_FILE = ROOT / "build_version_info.txt"
 
 VERSION_TXT = """VSVersionInfo(
   ffi=FixedFileInfo(
-    filevers=(2, 0, 0, 0),
-    prodvers=(2, 0, 0, 0),
+    filevers=(2, 1, 0, 0),
+    prodvers=(2, 1, 0, 0),
     mask=0x3f,
     flags=0x0,
     OS=0x40004,
@@ -36,11 +36,11 @@ VERSION_TXT = """VSVersionInfo(
           [
             StringStruct(u'CompanyName', u'Lyra Studio'),
             StringStruct(u'FileDescription', u'Lyra — Lyrics, Korean Pronunciation & Game Overlay'),
-            StringStruct(u'FileVersion', u'2.0.0'),
+            StringStruct(u'FileVersion', u'2.1.0'),
             StringStruct(u'InternalName', u'Lyra'),
             StringStruct(u'OriginalFilename', u'Lyra.exe'),
             StringStruct(u'ProductName', u'Lyra Lyrics Studio'),
-            StringStruct(u'ProductVersion', u'2.0.0')
+            StringStruct(u'ProductVersion', u'2.1.0')
           ]
         )
       ]
@@ -113,8 +113,15 @@ def build() -> None:
     size_mb = DIST_EXE.stat().st_size / (1024 * 1024)
     print(f"Built {DIST_EXE} ({size_mb:.1f} MB)")
 
-    # Deploy cleanly to Windows Desktop
+    # Deploy cleanly to Windows Desktop (retry after stopping running Lyra if locked)
     DESKTOP_DIR.mkdir(parents=True, exist_ok=True)
+    if sys.platform == "win32":
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Get-Process -Name Lyra -ErrorAction SilentlyContinue | Stop-Process -Force"],
+            check=False,
+        )
+        import time
+        time.sleep(0.6)
     shutil.copy2(DIST_EXE, DESKTOP_EXE)
     refresh_windows_shell_icons()
     print(f"Deployed to Desktop: {DESKTOP_EXE}")

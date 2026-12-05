@@ -912,6 +912,7 @@ class LyricLineBlock(QFrame):
     """Apple Music borderless frosted lyric line with progressive distance depth fade."""
 
     clicked = Signal(int)
+    right_clicked = Signal(int, object)  # index, global QPoint
 
     def __init__(
         self,
@@ -1085,6 +1086,8 @@ class LyricLineBlock(QFrame):
     def mousePressEvent(self, event: QMouseEvent) -> None:
         if event.button() == Qt.MouseButton.LeftButton:
             self.clicked.emit(self.index)
+        elif event.button() == Qt.MouseButton.RightButton:
+            self.right_clicked.emit(self.index, event.globalPosition().toPoint())
         super().mousePressEvent(event)
 
 
@@ -1092,6 +1095,7 @@ class AppleLyricsScrollView(QScrollArea):
     """Smooth kinetic Apple Music-style scrolling lyrics canvas with OutExpo glide."""
 
     line_clicked = Signal(int)
+    line_right_clicked = Signal(int, object)
 
     def __init__(self, overlay_mode: bool = False, parent: Optional[QWidget] = None) -> None:
         super().__init__(parent)
@@ -1157,6 +1161,7 @@ class AppleLyricsScrollView(QScrollArea):
                 overlay_mode=self._overlay_mode,
             )
             blk.clicked.connect(self.line_clicked.emit)
+            blk.right_clicked.connect(self.line_right_clicked.emit)
             self._blocks.append(blk)
             self._vbox.addWidget(blk)
 
